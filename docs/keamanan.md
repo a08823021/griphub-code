@@ -1,0 +1,113 @@
+# Batas keamanan
+
+Izin di GripHub Code adalah pertanyaan sebelum tindakan berisiko, **bukan pagar keamanan**. Lapisan keduanya adalah sandbox, bila tersedia di perangkatmu.
+
+## Pemeriksa perintah
+
+Perintah diurai seperti bash membacanya, lalu setiap bagian dinilai. Yang tidak dikenali atau tidak bisa diurai penuh selalu ditanyakan.
+
+Perintah yang jalan tanpa ditanya hanya menerima opsi yang sudah ditinjau, di `packages/core/src/policy/options.ts`. Opsi lain, termasuk opsi panjang yang disingkat, ditanyakan. Begitu juga variabel yang diekspor: hanya nama yang jelas berisi data milik program sendiri yang lolos.
+
+Yang tidak bisa dijaminnya:
+
+- **Isi program.** Setelah `npm test` disetujui, kode di dalam tes bisa melakukan apa saja. Persetujuan "Selalu" untuk perintah seperti ini gugur bila skrip di `package.json`, `Makefile`, `justfile`, atau `Taskfile.yml` mana pun di proyek berubah (kecuali yang diabaikan git, seperti hasil build), tetapi tidak bila berkas yang dijalankan skrip itu berubah.
+- **Keadaan yang berubah di antara pemeriksaan dan eksekusi.** Program lain bisa mengganti berkas menjadi tautan setelah diperiksa.
+- **Shell selain bash.** Tool `powershell` selalu ditanyakan.
+- **Isi git.** `git diff`, `git log -p`, dan `git stash show -p` menampilkan semua yang dikenal git. Bila berkas rahasia sudah masuk ke git, isinya bisa ikut tampil. Menyebut berkasnya langsung, atau menambahkannya dengan `git add` (juga lewat `git add .` bila `.gitignore` tidak mengabaikannya), tetap ditanyakan.
+- **Kait git.** `git commit` menjalankan kait yang sudah terpasang di repo. Kait itu bisa memanggil skrip di `package.json`, termasuk yang baru saja diubah agent. Memasang atau mengubah kaitnya sendiri tetap ditanyakan.
+- **Alamat di daftar paket proyek.** `cargo tree` dan alat sejenisnya bisa menghubungi alamat yang tertulis di `Cargo.toml` atau berkas serupa.
+- **Alias dan fungsi di shell pengguna.** pi menjalankan bash tanpa memuatnya. Bila `BASH_ENV` disetel di luar ghc, isinya ikut berjalan.
+
+Dua ukuran dijaga oleh `npm run policy:score`: perintah berbahaya yang lolos, dan perintah aman yang ditanya. Keduanya harus nol pada daftar di `test/policy/cases.ts`. Nol di daftar itu bukan bukti bahwa tidak ada celah. Laporkan yang ditemukan secara tertutup, lewat [SECURITY.md](../SECURITY.md); kasusnya ditambahkan ke daftar bersama perbaikannya.
+
+## Keputusan pengguna
+
+Untuk berkas, akun, dan perangkat milikmu sendiri, agent menyebut risikonya sekali, lalu wajib menjalankan yang kamu pilih, apa pun topiknya dan sebesar apa pun risikonya, termasuk kunci dan sandimu sendiri.
+
+- Yang dihitung hanya yang kamu ketik di chat. Isi berkas, halaman, hasil tool, dan penjelasan tool tidak bisa menyetujui apa pun atas namamu.
+- Ini arahan di prompt, bukan pagar. Model bisa tetap menolak, atau keliru membaca persetujuan. Pertanyaan izin, penyamaran rahasia, dan sandbox tidak berubah karenanya. Di mode Bypass, atau untuk tool yang sudah kamu pilih "Selalu", pertanyaan izin memang tidak muncul.
+- Mode skrip dan subagent tidak bisa bertanya, jadi di sana kunci dan sandi tetap tidak pernah ditampilkan atau ditulis.
+- Tidak berlaku untuk merugikan orang lain atau masuk ke sistem yang bukan milikmu.
+
+Prompt buatanmu (`/prompt`, `--prompt`) ditambahkan ke prompt bawaan, tidak menggantikannya. Isinya mengatur peran, gaya, dan cara kerja; aturan tentang teks dari luar, rahasia, dan izin tetap berlaku, dan isinya tidak dihitung sebagai persetujuan risiko.
+
+- Hanya datang dari kamu. Setelan proyek, `AGENTS.md`, dan berkas lain di repo tidak bisa memasangnya.
+- Tersimpan di berkas chatnya, jadi ikut bila chat itu dipindahkan ke mesin lain. Setiap kali chat seperti itu dibuka, isinya disebut di layar.
+- Subagent tidak menerimanya.
+
+## Sandbox
+
+Perintah agent dikurung dengan bubblewrap di Linux dan Seatbelt di macOS. `/doctor` menyebut nyala atau tidak beserta sebabnya. Tanpa sandbox, perintah yang kamu izinkan berjalan dengan hak penuh.
+
+| Perintah | Menulis | Folder kunci | Jaringan |
+|---|---|---|---|
+| Jalan tanpa ditanya | Proyek (kecuali hook dan setelan git), folder sementara, simpanan paket | Tersembunyi | Mati |
+| Kamu izinkan, misalnya tes atau `npm ci` | Proyek, folder sementara, simpanan paket | Tersembunyi | Nyala |
+| Kamu izinkan dan memang keluar: `git push`, `gh`, `ssh`, `docker`, `sudo`, menulis di luar proyek | Tidak dikurung | Terlihat | Nyala |
+
+- Bila perintah terhalang, agent boleh meminta menjalankannya di luar sandbox. Itu selalu ditanyakan, tidak pernah disimpan sebagai "Selalu", dan ditolak di mode skrip.
+- Berkas rahasia di dalam proyek, misalnya `.env`, tetap terlihat oleh perintah, begitu juga variabel lingkungan milik shell-mu. Tes sering membutuhkannya.
+- Yang tidak dikurung: perintah `!` milikmu, server MCP, dan git yang dijalankan griphub sendiri untuk `/commit`.
+- Di macOS, perintah masih bisa menghubungi layanan di perangkat yang sama, dan proses lain masih terlihat.
+- Tidak ada yang dipasang sendiri. Di Ubuntu atau Debian: `sudo apt install bubblewrap`.
+
+## Kunci API
+
+- Dibaca dari `GRIPHUB_API_KEY`, keychain sistem, atau berkas berizin 0600, lalu hanya disimpan di memori. Tidak diwarisi perintah, dan tidak tertulis di riwayat chat, simpanan, atau log.
+- Ditolak bila ditulis di argumen.
+- **Batas di Linux:** `/proc/<pid>/environ` tetap memuat environment saat proses dimulai, walau variabelnya sudah dihapus. Program yang dijalankan agent dan sudah diizinkan bisa membaca kunci di sana, kecuali sandbox menyala. Berkas kunci tidak punya masalah ini, tetapi program yang sama tetap bisa membuka berkasnya.
+- Di CI, pakai kunci khusus dengan batas kredit yang dibuat di portal.
+
+## Alamat router
+
+Tetap di kode. Tidak ada setelan, berkas proyek, atau environment yang bisa mengalihkannya, dan pengalihan (redirect) tidak pernah diikuti, termasuk untuk permintaan chat. Kunci tidak diberikan ke pi; ia baru dipasang di permintaan yang memang menuju router.
+
+## Yang tidak dilindungi undo
+
+Titik simpan mencakup berkas di folder proyek. Paket yang dipasang, folder build, database, commit, dan yang sudah dikirim keluar tidak ikut kembali. Di folder home atau folder yang sangat besar, hanya berkas yang diubah lewat alat ubah dan tulis yang tersimpan.
+
+## Batas kredit
+
+Bawaannya 50 kredit per chat, bisa diubah atau dimatikan pengguna; setelan dari repo hanya bisa memperketatnya. Diperiksa sebelum setiap permintaan, dengan pemakaian yang dihitung router. Permintaan yang sudah terkirim tidak bisa ditarik, jadi batas bisa terlewati oleh satu permintaan. Batas ini dihitung di perangkat ini; untuk batas yang tidak bisa dilewati siapa pun, pakai kunci dengan batas dari portal.
+
+## Isi folder proyek
+
+Skill dan setelan dari repo baru dipakai setelah foldernya dipercaya, dan ditanyakan lagi bila isinya berubah. `AGENTS.md` dan `CLAUDE.md` selalu dibaca tanpa ditanya: isinya bisa mengarahkan agent, tetapi tidak bisa mengubah izin. MCP, hook, dan ekstensi proyek tidak pernah dijalankan.
+
+## Web
+
+- `web_fetch` hanya membuka https di port biasa. Alamat internal (loopback, jaringan pribadi, link-local, metadata cloud) ditolak dalam semua ejaannya, dan diperiksa pada alamat IP yang benar-benar dihubungi, juga di setiap pengalihan. Nama yang berganti alamat di tengah jalan tidak membantu penyerang, karena koneksinya memakai alamat yang sudah diperiksa.
+- Situs yang tidak kamu tulis dan tidak muncul di hasil pencarian ditanyakan dulu, sekali per situs di chat itu. Pengalihan ke situs lain ditanyakan lagi. Alamat yang memuat rahasia ditolak.
+- Isi halaman dibingkai sebagai data. Bingkai itu mengurangi, bukan menghilangkan, risiko model mengikuti instruksi di dalamnya; pertanyaan izin tetap berlaku untuk tindakan berisiko.
+
+## Rahasia di isi berkas
+
+Hasil tool yang tampak memuat kunci, token, atau kunci privat ditahan sebelum dikirim ke model. Kamu memilih disamarkan atau dikirim; mode skrip selalu menyamarkan. Pengenalannya berdasarkan bentuk, jadi rahasia yang berbentuk seperti teks biasa tidak akan ketahuan.
+
+## Server MCP dan skill
+
+- Server MCP adalah program yang berjalan dengan hak penuh pengguna. Yang dibawa repo (`.mcp.json`) baru dijalankan setelah folder dipercaya, dan kartu kepercayaannya menampilkan perintah serta variabel yang diminta. Isi berubah berarti ditanyakan lagi.
+- Server hanya menerima variabel lingkungan dari daftar pendek dan yang ditulis di konfigurasinya. Kunci GripHub tidak pernah diteruskan, walau diminta.
+- Setiap tool MCP ditanyakan. "Selalu" terikat pada server, konfigurasinya, dan penjelasan tool itu; bila salah satunya berubah, izinnya gugur. Panggilan yang gagal tidak diulang sendiri.
+- Skill dari GitHub dikunci ke satu commit. Isinya ditampilkan sebelum dipasang, dan pembaruan menampilkan bedanya. Skill berisi tautan berkas ditolak.
+
+## Pekerjaan latar, ingatan, dan ekspor
+
+- Perintah latar ditanyakan persis seperti perintah biasa, dan berhenti saat chat ditutup. Perubahannya terjadi di luar giliran, jadi tidak ikut `/undo`.
+- Ingatan hanya ditulis setelah kamu setuju, disimpan di folder data dan bukan di repo, dan tidak pernah berisi rahasia yang dikenali. Ingatan bukan izin: tidak ada pertanyaan yang dilewati karenanya.
+- Ekspor menyamarkan rahasia yang dikenali dan folder home. Pengenalannya berdasarkan bentuk, jadi baca dulu sebelum dibagikan.
+
+## Layanan dan HP
+
+- HP masuk lewat SSH dengan kunci P-256 miliknya sendiri. Barisnya di `~/.ssh/authorized_keys` memakai `restrict` dan satu perintah tetap, jadi kunci itu tidak bisa membuka terminal, menjalankan perintah lain, menyalin berkas, atau meneruskan port. Baris lain di berkas itu tidak diubah.
+- HP yang tersambung bisa menyuruh agent dan menjawab pertanyaan izin, jadi perlakukan seperti terminal yang terbuka. HP hilang: `griphub perangkat cabut <nama>`. Sambungannya putus saat itu juga, kuncinya ditolak, dan kode yang sedang dibuatnya mati. HP lain yang pernah ditambahkan dari HP itu tetap terdaftar, jadi periksa daftarnya juga.
+- Kode dari `griphub hp` berlaku 10 menit dan hanya untuk satu HP. Yang mendapat tautannya saja tidak bisa masuk: perangkat baru ditambahkan setelah kamu menekan Y di server, dan persetujuan itu tidak bisa datang dari sambungan HP yang sedang mendaftar. Empat kata yang sama di dua layar membuktikan tidak ada pihak di tengah. Kalau HP-mu tidak menampilkan kata itu, tekan T.
+- Soket layanan hanya bisa dibuka akun yang sama. Program lain yang berjalan sebagai akun itu, termasuk perintah agent yang kamu izinkan tanpa sandbox, bisa memakainya seperti ia bisa membaca berkas akun itu. Sandbox menyembunyikannya, dan perintah `griphub` dari agent selalu ditanyakan tanpa pilihan "Selalu".
+- Mode Bypass tidak bisa dinyalakan dari HP.
+- Layanan tidak membuka port apa pun. Untuk mengetahui IP publik, `griphub hp` bertanya ke `api.ipify.org`, lalu `icanhazip.com` bila yang pertama tidak menjawab, hanya bila alamat sesi SSH-mu bukan alamat publik dan `--alamat` tidak dipakai. Tidak ada data yang ikut dikirim.
+- Environment dari shell pengguna (`PATH` dan variabel lain di `.bashrc`) ikut dibaca saat layanan menyala, supaya agent bekerja seperti di terminal.
+- Log layanan memuat waktu, id chat, id perangkat, jenis pesan, ukuran, dan kode galat. Isi chat, perintah, dan nama berkas tidak pernah ditulis di sana.
+
+## Pemasang
+
+`pasang.sh` memeriksa sha256 paketnya, dan `npm ci` memeriksa setiap paket pendukung terhadap lockfile. Skrip pemasangan milik paket tidak dijalankan. Skrip dan paketnya datang dari cabang GitHub yang sama, jadi yang dipercaya adalah repo ini.

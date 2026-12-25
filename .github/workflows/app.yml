@@ -1,0 +1,237 @@
+name: App Android
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["app-v*"]
+    paths: ["app/**", "packages/**", "test/fixtures/**", ".github/workflows/app.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER: 3.50.4
+  FLUTTER_SHA256: 42e2c5ae1fb14b1653570b17d5f7b30d11cc3fb412d03e695ef8150bb8abf468
+
+jobs:
+  uji:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # Yang memakai server sungguhan dipisah supaya jalan bersamaan.
+        bagian: [layar, sambungan, pertanyaan, kotak_keluar, kerja]
+    steps:
+      - &ambil
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - &node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: "24", cache: npm }
+      - &flutter
+        name: Pasang Flutter
+        run: |
+          curl -fsSL -o /tmp/f.tar.xz "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_$FLUTTER-stable.tar.xz"
+          echo "$FLUTTER_SHA256  /tmp/f.tar.xz" | sha256sum -c
+          tar -xJf /tmp/f.tar.xz -C "$HOME"
+          echo "$HOME/flutter/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          "$HOME/flutter/bin/flutter" config --no-analytics >/dev/null
+          "$HOME/flutter/bin/dart" --disable-analytics >/dev/null
+      - &server
+        name: Pasang yang dipakai server uji
+        run: |
+          npm ci --ignore-scripts
+          sudo apt-get install -y -qq openssh-server >/dev/null
+          sudo mkdir -p /run/sshd
+      - run: flutter pub get --enforce-lockfile
+        working-directory: app
+      - if: matrix.bagian == 'layar'
+        run: flutter analyze
+        working-directory: app
+      - working-directory: app
+        run: |
+          if [ "${{ matrix.bagian }}" = layar ]; then
+            flutter test --reporter expanded $(ls test/*_test.dart | grep -vE 'sambungan|pertanyaan|kotak_keluar|kerja')
+          else
+            flutter test --reporter expanded --dart-define=JEJAK=true test/${{ matrix.bagian }}_test.dart
+          fi
+      - if: failure()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: beda-gambar-${{ matrix.bagian }}
+          path: app/test/failures
+          if-no-files-found: ignore
+
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *ambil
+      - *flutter
+      - name: Yang sudah ada di mesin GitHub
+        # Dipakai apa adanya. Tidak ada lisensi yang disetujui di sini.
+        run: ls "$ANDROID_HOME/licenses" "$ANDROID_HOME/ndk" "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools"
+      - run: flutter pub get --enforce-lockfile
+        working-directory: app
+      - name: Siapkan kunci
+        env:
+          KUNCI: ${{ secrets.GRIPHUB_KEYSTORE }}
+          SANDI: ${{ secrets.GRIPHUB_KEYSTORE_SANDI }}
+        run: |
+          mkdir -p ~/.android
+          if [ -n "$KUNCI$SANDI" ]; then
+            salah() { echo "::error::Rahasia $1"; exit 1; }
+            [ -n "$KUNCI" ] || salah "GRIPHUB_KEYSTORE belum ada, padahal GRIPHUB_KEYSTORE_SANDI ada."
+            [ -n "$SANDI" ] || salah "GRIPHUB_KEYSTORE_SANDI belum ada, padahal GRIPHUB_KEYSTORE ada."
+            P="$RUNNER_TEMP/kunci.p12"
+            umask 077
+            # Spasi atau baris baru yang ikut tersalin dibuang.
+            export SANDI="$(printf %s "$SANDI" | tr -d '[:space:]')"
+            printf %s "$KUNCI" | tr -d '[:space:]' | base64 -d > "$P" 2>/dev/null || salah "GRIPHUB_KEYSTORE bukan base64 yang utuh."
+            # Kepala berkas PKCS12 menyebut panjangnya sendiri, jadi yang terpotong atau tertukar ketahuan di sini.
+            H=$(head -c 4 "$P" | od -An -tx1 | tr -d ' ')
+            [[ "$H" == 3082???? ]] && [ $((16#${H:4} + 4)) = "$(stat -c %s "$P")" ] || salah "GRIPHUB_KEYSTORE bukan berkas kunci yang utuh."
+            openssl pkcs12 -in "$P" -passin env:SANDI -nokeys 2>/dev/null | openssl x509 -outform DER > "$RUNNER_TEMP/sertifikat.der" 2>/dev/null || salah "GRIPHUB_KEYSTORE_SANDI tidak cocok dengan GRIPHUB_KEYSTORE."
+            # Sidik ini boleh dilihat siapa saja: ia juga ada di setiap APK.
+            S=$(openssl dgst -sha256 -r "$RUNNER_TEMP/sertifikat.der" | cut -d' ' -f1)
+            echo "Kunci tetap, sidiknya $S"
+            echo "SIDIK=$S" >> "$GITHUB_ENV"
+            echo "GRIPHUB_KEYSTORE=$P" >> "$GITHUB_ENV"
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then
+            echo "::error::Rilis harus memakai kunci tetap. Buat dengan app/ci/kunci.sh."; exit 1
+          else
+            echo "::notice::Belum ada kunci tetap, jadi APK ini memakai kunci sekali pakai."
+            keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android -alias androiddebugkey \
+              -keyalg EC -groupname secp256r1 -validity 365 -dname "CN=GripHub Code sekali pakai"
+          fi
+      - name: Bangun APK
+        working-directory: app
+        env:
+          GRIPHUB_KEYSTORE_SANDI: ${{ secrets.GRIPHUB_KEYSTORE_SANDI }}
+        run: |
+          export GRIPHUB_KEYSTORE_SANDI="$(printf %s "$GRIPHUB_KEYSTORE_SANDI" | tr -d '[:space:]')"
+          VERSI=$(sed -n 's/^version: \([0-9.]*\)+.*/\1/p' pubspec.yaml)
+          bangun() { flutter build apk --release --split-per-abi --target-platform "$1" --obfuscate --split-debug-info="$2" --build-number="$3" --dart-define=VERSI=$VERSI </dev/null; }
+          # Versi sesudahnya, hanya untuk membuktikan di emulator bahwa ia bisa menimpa yang ini.
+          bangun android-x64 build/simbol-berikutnya $((${{ github.run_number }} + 1))
+          cp build/app/outputs/flutter-apk/app-x86_64-release.apk "$RUNNER_TEMP/berikutnya.apk"
+          bangun android-arm64,android-x64 build/simbol ${{ github.run_number }}
+          cp "$RUNNER_TEMP/berikutnya.apk" build/app/outputs/flutter-apk/
+      - if: always()
+        run: rm -f "$RUNNER_TEMP/kunci.p12" ~/.android/debug.keystore
+      - name: Periksa isi dan ukuran APK
+        working-directory: app/build/app/outputs/flutter-apk
+        run: |
+          B="$ANDROID_HOME/build-tools/36.0.0"
+          for a in app-arm64-v8a-release.apk app-x86_64-release.apk; do
+            ls -l $a; sha256sum $a
+            "$B/aapt2" dump badging $a | grep -E "^(package|minSdk|targetSdk|application-label:|native-code|uses-permission)"
+            "$B/apksigner" verify --print-certs $a | head -3
+            [ -z "${SIDIK:-}" ] || "$B/apksigner" verify --print-certs $a | grep -q "SHA-256 digest: $SIDIK" || { echo "::error::$a tidak ditandatangani dengan kunci tetap"; exit 1; }
+          done
+          unzip -v app-arm64-v8a-release.apk | sort -k3 -n -r | head -12
+          n=$(stat -c %s app-arm64-v8a-release.apk)
+          echo "APK arm64: $((n / 1000)) KB" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$n" -le 20000000 ] || { echo "::error::APK lewat 20 MB"; exit 1; }
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: apk-x64
+          path: |
+            app/build/app/outputs/flutter-apk/app-x86_64-release.apk
+            app/build/app/outputs/flutter-apk/berikutnya.apk
+          if-no-files-found: error
+          retention-days: 7
+      # Untuk membaca catatan galat yang disalin dari HP.
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with: { name: simbol, path: app/build/simbol, if-no-files-found: error, retention-days: 90 }
+      - if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with: { name: apk-arm64, path: app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk, if-no-files-found: error, retention-days: 7 }
+      - run: cp app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk griphub-code.apk
+      # Untuk HP: satu APK apa adanya, tanpa dibungkus zip.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with: { path: griphub-code.apk, archive: false, if-no-files-found: error, retention-days: 30 }
+
+  hp:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - *ambil
+      - *node
+      - *flutter
+      - *server
+      - &emulator
+        name: Nyalakan emulator Android 16
+        run: bash app/ci/emulator.sh
+      - name: Pairing, satu kerjaan, 50 kali mode pesawat, dan dicabut
+        working-directory: app
+        run: |
+          python3 ci/pembantu.py >/tmp/pembantu.log 2>&1 &
+          flutter pub get --enforce-lockfile >/dev/null
+          adb logcat -G 8M
+          # Mode profil: kecepatannya mendekati APK rilis, tetapi uji masih bisa mengendalikan app.
+          # Tanpa flutter drive, yang di mode ini berhenti menunggu alamat VM. Ujinya berjalan sendiri dan hasilnya dibaca dari log.
+          flutter build apk --profile --target=integration_test/hp_test.dart --target-platform=android-x64 --dart-define=JEJAK=true </dev/null | tail -2
+          adb install -r build/app/outputs/flutter-apk/app-profile.apk
+          adb shell am start -W -n id.griphub.code/.MainActivity
+          GAGAL=waktu
+          for _ in $(seq 240); do
+            sleep 5
+            H=$(adb logcat -d -s flutter:* | grep -oE "All tests passed|Some tests failed" | tail -1 || true)
+            [ "$H" = "All tests passed" ] && GAGAL= && break
+            [ -z "$H" ] || { GAGAL=uji; break; }
+          done
+          adb logcat -d -s flutter:* | grep -E "HASIL|JEJAK" | cut -d'|' -f2- | tail -400
+          [ -z "${GAGAL:-}" ] || { echo "Gagal: $GAGAL"; cat /tmp/pembantu.log; adb logcat -d -t 3000 | grep -iE "flutter|griphub|AndroidRuntime" | tail -80; exit 1; }
+
+  rilis:
+    needs: apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - *ambil
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with: { name: apk-x64, path: apk }
+      - *node
+      - *server
+      - *emulator
+      - run: |
+          PATH="$ANDROID_HOME/platform-tools:$PATH"
+          adb install -r apk/app-x86_64-release.apk
+          python3 app/ci/rilis.py
+      - name: Ditimpa APK berikutnya tanpa pairing ulang
+        working-directory: app
+        run: |
+          PATH="$ANDROID_HOME/platform-tools:$PATH"
+          python3 ci/pembantu.py >/tmp/pembantu.log 2>&1 &
+          python3 ci/pasang_ulang.py ../apk/berikutnya.apk || { cat /tmp/pembantu.log; adb exec-out screencap -p > ../layar-gagal.png; exit 1; }
+      - if: always()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with: { name: layar, path: layar-*.png, if-no-files-found: ignore }
+
+  # Hanya untuk tag app-v*. Hasilnya draf: pemilik repo yang menekan Publish.
+  draf:
+    if: github.ref_type == 'tag'
+    needs: [uji, apk, hp, rilis]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: { contents: write, actions: read }
+    steps:
+      - *ambil
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with: { name: apk-arm64, path: . }
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          V=$(sed -n 's/^version: \([0-9.]*\)+.*/\1/p' app/pubspec.yaml)
+          [ "app-v$V" = "$GITHUB_REF_NAME" ] || { echo "::error::Tag $GITHUB_REF_NAME, tetapi pubspec berisi $V"; exit 1; }
+          mv app-arm64-v8a-release.apk griphub-code.apk
+          sha256sum griphub-code.apk > griphub-code.apk.sha256
+          # Bukan "latest": tautan itu milik paket griphub untuk server.
+          gh release create "$GITHUB_REF_NAME" griphub-code.apk griphub-code.apk.sha256 --draft --latest=false --title "GripHub Code $V untuk Android" --notes-file app/CATATAN-RILIS.md

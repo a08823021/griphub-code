@@ -1,0 +1,12 @@
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  exclude: [build/**, android/**]
+  language: { strict-casts: true }
+
+formatter:
+  page_width: 200
+
+linter:
+  rules:
+    avoid_renaming_method_parameters: false

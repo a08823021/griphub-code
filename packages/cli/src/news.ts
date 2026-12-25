@@ -1,0 +1,216 @@
+/** Yang baru di setiap versi, ditampilkan sekali setelah pembaruan. Tulis yang terasa oleh pengguna, bukan daftar commit. */
+
+import type { Lang } from "./text.ts";
+
+export const NEWS: Record<string, Record<Lang, string[]>> = {
+	"0.4.0-uji.9": {
+		id: [
+			"Nempel berubah bentuk menurut yang dikerjakan agent: awan saat berpikir, kaca pembesar saat mencari, kertas saat membaca, gir saat menjalankan, dan cincin berputar saat menunggu lama.",
+			"Nempel tersusun dari pikselnya saat griphub dibuka. Tidak suka gerak? Matikan Animasi di /settings.",
+		],
+		en: [
+			"Nempel changes shape with what the agent is doing: a cloud while thinking, a magnifier while searching, paper while reading, a gear while running, and a spinning ring on long waits.",
+			"Nempel assembles from its pixels when griphub opens. Prefer no motion? Turn Animation off in /settings.",
+		],
+	},
+	"0.4.0-uji.8": {
+		id: [
+			"Isi chat, termasuk kode yang dibaca agent, dikirim ke GripHub Router dan penyedia modelnya. Sekarang layar masuk menyebutnya, dan rinciannya ada di docs/privasi.md di repo.",
+			"GripHub Code sekarang berlisensi MIT: boleh dipakai, diubah, dan dibagikan.",
+			"Menemukan celah keamanan? Jangan tulis di Issue umum; caranya di SECURITY.md di repo.",
+		],
+		en: [
+			"Your chat, including the code the agent reads, is sent to GripHub Router and its model providers. The login screen now says so, and docs/privasi.md in the repository has the details.",
+			"GripHub Code is now under the MIT license: you may use, change and share it.",
+			"Found a security hole? Please do not post it in a public issue; SECURITY.md in the repository says how to report it.",
+		],
+	},
+	"0.4.0-uji.7": {
+		id: [
+			"Agent sekarang wajib menurut untuk berkas, akun, dan perangkatmu sendiri: risikonya disebut sekali, lalu pilihanmu dijalankan. Kartu izin tetap muncul.",
+			"/prompt memasang instruksimu sendiri untuk satu chat, seperti peran atau gaya. Dari terminal: griphub --prompt \"teks\". Hapus dengan /prompt hapus.",
+			"griphub -p dan subagent tidak bisa bertanya, jadi tetap tidak menampilkan atau menulis kunci dan sandi.",
+		],
+		en: [
+			"For your own files, accounts and machines, the agent now has to follow you: it names the risk once, then does what you chose. Approval cards still appear.",
+			"/prompt sets your own instructions for one chat, such as a role or a style. From the terminal: griphub --prompt \"text\". Remove them with /prompt off.",
+			"griphub -p and subagents cannot ask, so they still never show or write keys and passwords.",
+		],
+	},
+	"0.4.0-uji.6": {
+		id: [
+			"Setiap chat sekarang dibatasi 50 kredit, termasuk subagent. Agent bertanya di 90% dan berhenti di batasnya. Kalau kamu sudah memilih tanpa batas, itu tetap berlaku.",
+			"/limit berlaku untuk chat itu saja dan ikut saat chatnya dilanjutkan. Chat lama yang sudah lewat 50 kredit bertanya dulu. Bawaannya diubah di /settings.",
+			"griphub -p langsung berhenti di batas itu; pakai --max-credits untuk memberi lebih banyak.",
+		],
+		en: [
+			"Every chat now has a limit of 50 credits, subagents included. The agent asks at 90% and stops at the limit. If you had chosen no limit, that stays.",
+			"/limit applies to that chat only and stays with it when it is resumed. Older chats already past 50 credits ask first. Change the default in /settings.",
+			"griphub -p stops right at that limit; use --max-credits to allow more.",
+		],
+	},
+	"0.4.0-uji.5": {
+		id: [
+			"Lebih aman: opsi perintah yang belum dikenal sekarang ditanyakan, dan lebih banyak nama berkas rahasia dikenali.",
+			"Izin \"Selalu\" gugur bila skrip di package.json, Makefile, justfile, atau Taskfile berubah. Izin lama untuk skrip proyek ditanyakan sekali lagi.",
+			"/undo mengembalikan berkas di balik folder symlink, chat yang kepanjangan lebih sering pulih sendiri, dan tempelan sangat besar ditanyakan dulu.",
+		],
+		en: [
+			"Safer: command options that are not known yet are now asked about, and more secret file names are recognized.",
+			"\"Always\" lapses when scripts in package.json, a Makefile, justfile or Taskfile change. Older approvals for project scripts are asked once more.",
+			"/undo restores files behind a symlinked folder, chats that got too long recover by themselves more often, and very large pastes are confirmed first.",
+		],
+	},
+	"0.4.0-uji.4": {
+		id: ["Panduan menjelaskan app Android GripHub Code dan cara menyambungkannya."],
+		en: ["The guide covers the GripHub Code Android app and how to connect it."],
+	},
+	"0.4.0-uji.3": {
+		id: ["Isi pikiran bergulir di tiga baris sampai habis, juga saat model mengirimnya sekaligus. Ctrl+O tetap membuka semuanya.", "Hasil perintah memberi tahu model kalau galatnya tersembunyi, dan chat di folder rumah tahu projek git apa saja di dalamnya."],
+		en: ["Thinking scrolls through three lines until it is all shown, even when the model sends it at once. Ctrl+O still opens everything.", "Command results tell the model when errors were hidden, and a chat in the home folder knows which git projects are inside it."],
+	},
+	"0.4.0-uji.2": {
+		id: ["Langkah terlihat selagi ditulis model: berkas baris demi baris, dan perintah beserta keluarannya selagi berjalan.", "Potongan jawaban yang salah nomor dari router tidak lagi ditahan sampai akhir."],
+		en: ["Steps show while the model is writing them: files line by line, and commands with their output as they run.", "Answer pieces the router numbers wrongly are no longer held back until the end."],
+	},
+	"0.4.0-uji.1": {
+		id: ["Chat bisa tetap jalan di server walau terminal ditutup: griphub server", "HP disambungkan dengan kode QR dan empat kata: griphub hp. App-nya menyusul; sekarang bisa dicoba dari terminal lain dengan griphub server coba"],
+		en: ["Chats can keep running on the server after the terminal closes: griphub server", "A phone connects with a QR code and four words: griphub hp. The app comes later; try it now from another terminal with griphub server coba"],
+	},
+	"0.3.0-uji.9": {
+		id: [
+			"Nempel, tokoh kecil GripHub, menyapa di layar pembuka dan bergerak di baris kerja selagi agent bekerja",
+			"Selagi menunggu model, kata kerjanya bergiliran pelan (Meracik, Ngoprek, Menimbang); perintah dan tes tetap ditulis apa adanya",
+			"Nempel diam bila animasi dimatikan, tidak digambar tanpa warna atau Unicode, dan mengecil saat keyboard HP terbuka",
+		],
+		en: [
+			"Nempel, GripHub's little character, greets you on the start screen and moves in the working line while the agent works",
+			"While waiting for the model, the working word slowly rotates (Mixing, Poking around, Weighing it up); commands and tests are still named as they are",
+			"Nempel holds still when animation is off, is not drawn without colour or Unicode, and shrinks when the phone keyboard is open",
+		],
+	},
+	"0.3.0-uji.8": {
+		id: [
+			"Langkah yang beruntun tampil rapat, tanpa baris kosong dari pikiran yang disembunyikan",
+			"Hasil langkah langsung di belakang namanya (· 218 berkas, · kode 1); perintah panjang dipotong, hasilnya tetap terlihat",
+			"Folder proyek tidak ditulis lagi di langkah: Melihat isi folder ini, tail -80 sofar.md. Kartu izin tetap menunjukkan perintah utuh",
+			"Sesudah perintah pindah ke folder atau mesin lain (cd /tmp, ssh), path asli tetap ditulis utuh",
+		],
+		en: [
+			"Consecutive steps stay together, without blank lines left by hidden thinking",
+			"A step's result follows its name (· 218 files, · code 1); long commands are cut, the result always shows",
+			"The project folder is no longer written in steps: List this folder, tail -80 sofar.md. Permission cards still show the whole command",
+			"After a command moves to another folder or machine (cd /tmp, ssh), the real path is shown in full",
+		],
+	},
+	"0.3.0-uji.7": {
+		id: [
+			"Setiap jeda menyebut apa yang ditunggu: pair, attach, pull, send, griphub -p, /diff, /undo, /resume, dan pemasangan",
+			"griphub attach: pesanmu tampil sekali, kerja agent terlihat, dan yang diketik saat putus kembali ke baris ketik",
+		],
+		en: [
+			"Every pause says what it is waiting for: pair, attach, pull, send, griphub -p, /diff, /undo, /resume, and installing",
+			"griphub attach: your message shows once, the agent's work is visible, and what you type while offline is kept",
+		],
+	},
+	"0.3.0-uji.6": {
+		id: ["Pembaruan berikutnya diambil dari cabang utama (main), bukan dari cabang per tahap"],
+		en: ["Updates now come from the main branch instead of a branch per stage"],
+	},
+	"0.3.0-uji.5": {
+		id: ["Lama berpikir tidak lagi tertulis 0,1 detik saat jawabannya tiba sekaligus setelah lama menunggu"],
+		en: ["Thinking time no longer reads 0.1 s when the whole answer arrives at once after a long wait"],
+	},
+	"0.3.0-uji.4": {
+		id: [
+			"Perintah yang diketik cepat lalu Enter selalu dijalankan sesuai ketikannya",
+			"Membuka subfolder proyek lewat symlink tidak lagi kehilangan letak subfoldernya saat chat dipindah",
+		],
+		en: [
+			"A command typed quickly and sent with Enter always runs as typed",
+			"Opening a project subfolder through a symlink no longer loses its place when a chat is moved",
+		],
+	},
+	"0.3.0-uji.3": {
+		id: ["Pesan yang diketik tepat setelah /new, /resume, atau /undo selalu masuk ke chat yang benar"],
+		en: ["A message typed right after /new, /resume or /undo always goes to the right chat"],
+	},
+	"0.3.0-uji.2": {
+		id: [
+			"Semua perbaikan 0.2.0-uji.4: undo, Router Pintar, /copy, /init, /skills, dan persen konteks yang berarti",
+			"griphub attach: pesan tidak lagi tertelan setelah agent di server dinyalakan ulang saat menunggu izin",
+		],
+		en: [
+			"All fixes from 0.2.0-uji.4: undo, Smart Router, /copy, /init, /skills, and a meaningful context percentage",
+			"griphub attach: messages are no longer swallowed after the server agent restarts while waiting for permission",
+		],
+	},
+	"0.2.0-uji.7": {
+		id: ["Lama berpikir tidak lagi tertulis 0,1 detik saat jawabannya tiba sekaligus setelah lama menunggu"],
+		en: ["Thinking time no longer reads 0.1 s when the whole answer arrives at once after a long wait"],
+	},
+	"0.2.0-uji.6": {
+		id: ["Perintah yang diketik cepat lalu Enter selalu dijalankan sesuai ketikannya"],
+		en: ["A command typed quickly and sent with Enter always runs as typed"],
+	},
+	"0.2.0-uji.5": {
+		id: ["Pesan yang diketik tepat setelah /new, /resume, atau /undo selalu masuk ke chat yang benar"],
+		en: ["A message typed right after /new, /resume or /undo always goes to the right chat"],
+	},
+	"0.2.0-uji.4": {
+		id: [
+			"Undo berfungsi juga saat di dalam proyek ada repo git yang belum punya commit",
+			"Otomatis (Pintar) tidak lagi menganggap \"oke, refactor ...\" ringan, dan \"lanjut\" memakai kelas sebelumnya",
+			"/copy menyalin jawaban atau kodenya, /init menulis AGENTS.md, /skills menampilkan skill",
+			"Persen konteks dihitung ke titik ringkas otomatis, jadi angkanya berarti",
+			"Tes Maven, .NET, PHP, Ruby, Elixir, Deno, dan Swift dikenali sendiri",
+			"Kunci yang dibatasi per model atau per kredit dijelaskan dengan benar",
+		],
+		en: [
+			"Undo also works when the project holds a git repository without commits",
+			"Automatic (Smart) no longer treats \"ok, refactor ...\" as light, and \"continue\" keeps the last class",
+			"/copy copies the answer or its code, /init writes AGENTS.md, /skills lists skills",
+			"The context percentage counts toward automatic compaction, so it means something",
+			"Tests for Maven, .NET, PHP, Ruby, Elixir, Deno and Swift are found automatically",
+			"Keys limited to some models or credits are explained correctly",
+		],
+	},
+	"0.2.0-uji.3": {
+		id: [
+			"Setelah selesai, langkah agent dilipat menjadi satu ringkasan; Ctrl+O membukanya",
+			"Subagent yang bekerja terlihat di atas kolom tulis, dan Ctrl+T membuka langkahnya",
+			"/model menampilkan kemampuan: baca gambar, berpikir, konteks, tarif, dan keadaannya",
+			"/cost, /balance, dan perintah lain memperlihatkan yang sedang diambil; Esc membatalkan",
+			"Blok kode berwarna tanpa tanda ```, dan daftar tugas memakai kotak",
+		],
+		en: [
+			"When a turn ends, the agent's steps fold into one summary; Ctrl+O opens them",
+			"Working subagents show above the input, and Ctrl+T opens their steps",
+			"/model shows what a model can do: images, thinking, context, price and state",
+			"/cost, /balance and other commands show what they are fetching; Esc cancels",
+			"Code blocks are colored without the ``` marks, and task lists use boxes",
+		],
+	},
+	"0.2.0-uji.2": {
+		id: ["griphub -p memberi tahu agent sejak awal perintah apa yang boleh, supaya kredit tidak habis untuk percobaan yang ditolak"],
+		en: ["griphub -p tells the agent up front which commands are allowed, so no credits go to refused attempts"],
+	},
+	"0.2.0-uji.1": {
+		id: [
+			"Tes proyek jalan sendiri setelah agent mengubah kode, dan yang gagal diperbaiki",
+			"/diff, /commit, dan /redo untuk meninjau dan menyimpan perubahan",
+			"Agent bisa mencari di web, membuka halaman, dan memakai server MCP (griphub mcp)",
+			"Perintah panjang jalan di latar, dan chat berlanjut saat selesai",
+			"/memory mengingat hal penting antar chat, setelah kamu setuju",
+			"Di Linux, pasang bubblewrap supaya perintah agent terkurung (cek /doctor)",
+		],
+		en: [
+			"The project's tests run by themselves after the agent changes code, and failures get fixed",
+			"/diff, /commit and /redo to review and save changes",
+			"The agent can search the web, open pages and use MCP servers (griphub mcp)",
+			"Long commands run in the background, and the chat continues when they end",
+			"/memory keeps important facts between chats, once you agree",
+			"On Linux, install bubblewrap to sandbox the agent's commands (see /doctor)",
+		],
+	},
+};

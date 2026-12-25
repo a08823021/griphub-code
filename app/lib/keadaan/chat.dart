@@ -1,0 +1,438 @@
+/// Satu chat yang terbuka di layar: salinan isinya, kolom tulisnya, dan yang bisa dilakukan di sana.
+library;
+
+import 'dart:async';
+import 'dart:math';
+
+import 'package:flutter/widgets.dart';
+
+import '../data/simpanan.dart';
+import '../protokol/kode.dart';
+import '../protokol/pesan.dart';
+import '../protokol/sidik.dart';
+import '../sambungan/penghubung.dart' show KabarPesan;
+import 'reduksi.dart';
+import 'server.dart';
+import 'susunan.dart';
+
+/// Pertanyaan yang baru saja ditutup dari tempat lain.
+class DitutupLain {
+  const DitutupLain(this.label, this.nama);
+  final String? label, nama;
+}
+
+class Alir extends ChangeNotifier {
+  void beri() => notifyListeners();
+}
+
+class RuangChat extends ChangeNotifier {
+  RuangChat(this.server, {this.chat, this.pertama}) : k = KeadaanChat(chat ?? '');
+  final Server server;
+
+  /// Null selama chat barunya belum dibuat server.
+  String? chat;
+
+  /// Pesan yang membuat chat ini.
+  final Pesanan? pertama;
+  KeadaanChat k;
+  final susunan = Susunan();
+  final tulisan = TextEditingController();
+  final fokus = FocusNode();
+
+  /// Kapan pesan berikutnya dibaca agent: steer atau queue.
+  String cara = 'steer';
+  bool dilihat = false, hilang = false, dimuat = false, memuatLama = false, menonton = false;
+  GalatServer? galat;
+
+  /// Pesan yang ditolak server, menunggu keputusan pengguna.
+  Pesanan? ditolak;
+  DitutupLain? ditutup;
+  Timer? _tutupLain, _draf;
+
+  /// Jawaban yang sudah ditekan dan belum dibalas server.
+  ({String q, String pilihan})? menjawab;
+  String? galatJawab;
+
+  BarisChat? get baris => chat == null ? null : server.baris[chat];
+  String get kunci => chat ?? pertama!.kunciChat;
+  String get folder => baris?.folder ?? pertama?.folder ?? '';
+  String get judul => baris?.judul ?? (pertama == null ? '' : _judulDari(pertama!.teks));
+  static String _judulDari(String s) {
+    final a = s.trim().split('\n').first;
+    return a.length > 80 ? '${a.substring(0, 80)}…' : a;
+  }
+
+  // --- isi yang digambar ---
+
+  int _versi = 0, _disusun = -1;
+
+  /// Riwayatnya berubah, bukan hanya tulisan yang sedang mengalir.
+  bool _riwayat = true;
+  List<Barang> _tetap = const [], _hidup = const [];
+
+  void beri() {
+    _versi++;
+    _lain = false;
+    notifyListeners();
+  }
+
+  /// Sejak kabar terakhir ada yang berubah selain tulisan yang mengalir.
+  bool _lain = false;
+
+  /// Untuk yang menggambar isi chat saja: berbunyi saat hanya tulisannya bertambah, belasan kali setiap detik.
+  final alir = Alir();
+
+  void beriPesan() {
+    if (_lain) return beri();
+    _versi++;
+    alir.beri();
+  }
+
+  /// Dinyalakan layar chat, kecuali saat gerak dikurangi.
+  bool halus = false;
+  String _tampak = '';
+  Timer? _detik;
+
+  /// Tulisan tiba dalam potongan yang tidak rata. Yang tampil mengejarnya sedikit demi sedikit, jadi terlihat
+  /// mengalir dan bukan melompat. Selisihnya habis dalam seperempat detik, dan entri yang sudah jadi langsung tampil utuh.
+  String _kejar() {
+    final ke = k.tulisan;
+    if (!halus || !ke.startsWith(_tampak)) _tampak = halus && ke.length > _tampak.length ? '' : ke;
+    if (_tampak.length == ke.length) {
+      _detik?.cancel();
+      _detik = null;
+    } else {
+      if (_tampak.isEmpty) _majukan();
+      _detik ??= Timer.periodic(const Duration(milliseconds: 33), (_) {
+        _majukan();
+        _versi++;
+        alir.beri();
+      });
+    }
+    return _tampak;
+  }
+
+  void _majukan() {
+    final ke = k.tulisan;
+    if (!ke.startsWith(_tampak)) return;
+    var n = min<int>(ke.length, _tampak.length + max<int>(3, ((ke.length - _tampak.length) / 4).ceil()));
+    // Emoji dua satuan tidak dipotong di tengahnya.
+    if (n < ke.length && (ke.codeUnitAt(n) & 0xFC00) == 0xDC00) n++;
+    _tampak = ke.substring(0, n);
+  }
+
+  void _susun() {
+    if (_disusun == _versi) return;
+    _disusun = _versi;
+    if (_riwayat) _tetap = susunan.susun(k);
+    _riwayat = false;
+    final ref = <String>{
+      for (final x in k.entri.reversed.take(40))
+        for (final b in x.isi)
+          if (b.k == 'user') ?b.ref,
+    };
+    final antre = {for (final a in k.antrean) a.ref};
+    _hidup = [
+      ...susunan.hidup(k, _kejar()),
+      for (final a in k.antrean) if (!ref.contains(a.ref)) BarangPesan('ref:${a.ref}', a.teks, keadaan: a.menyusul ? KeadaanPesan.menyusul : KeadaanPesan.antre, ref: a.ref),
+      for (final p in milikku)
+        if (!p.lanjut && !ref.contains(p.ref) && !antre.contains(p.ref)) BarangPesan('ref:${p.ref}', p.teks, keadaan: server.tersambung || p.diterima ? KeadaanPesan.mengirim : KeadaanPesan.tertahan, ref: p.ref),
+    ];
+  }
+
+  /// Yang sudah tetap, urut dari atas; dan yang masih berubah, di bawahnya.
+  List<Barang> get tetap {
+    _susun();
+    return _tetap;
+  }
+
+  List<Barang> get hidup {
+    _susun();
+    return _hidup;
+  }
+
+  Iterable<Pesanan> get milikku => [...server.keluar.where((p) => p.kunciChat == kunci), ..._singgah];
+
+  final _ditarik = <String>{};
+
+  /// Sudah dibaca agent, tetapi entrinya belum tiba.
+  final _singgah = <Pesanan>[];
+
+  void tukar(String kunci) {
+    susunan.tukar(kunci);
+    _riwayat = true;
+    beri();
+  }
+
+  // --- membuka ---
+
+  Future<void> muat() async {
+    final s = server.simpanan, c = kunci;
+    if (s != null) {
+      final (isi, draf) = await (s.entri(c), s.draf(c)).wait;
+      if (k.entri.isEmpty && isi.entri.isNotEmpty) {
+        k.entri = isi.entri;
+        k.adaLama = isi.entri.first.induk != null;
+        _riwayat = true;
+        _uraian(isi.uraian);
+      }
+      if (tulisan.text.isEmpty && draf.isNotEmpty) tulisan.text = draf;
+    }
+    dimuat = true;
+    tulisan.addListener(_catatDraf);
+    beri();
+    if (dilihat) unawaited(tonton());
+  }
+
+  void _uraian(Map<String, (String, List)> u) {
+    for (final MapEntry(key: n, value: (md, b)) in u.entries) {
+      susunan.simpanUraian(n, md, b.cast());
+    }
+  }
+
+  /// Minta server mengirim isi dan perubahannya, mulai dari yang terakhir dipunya.
+  Future<void> tonton() async {
+    if (chat == null || !dimuat || !server.tersambung) return;
+    final ujung = k.ujung;
+    try {
+      await server.minta('chat.open', {'chat': chat, 'after': ?ujung});
+      menonton = true;
+    } on GalatServer catch (e) {
+      if (e.kode == Kode.tanpaChat) hilang = true;
+      galat = e;
+      beri();
+    } on Terputus {
+      // Diulang setelah tersambung lagi.
+    }
+  }
+
+  void lihat() {
+    dilihat = true;
+    unawaited(tonton());
+  }
+
+  void tinggalkan() {
+    dilihat = menonton = halus = false;
+    _detik?.cancel();
+    _detik = null;
+    _simpanDraf();
+    if (chat != null && server.tersambung) server.minta('chat.close', {'chat': chat}).ignore();
+  }
+
+  Future<void> muatLama() async {
+    if (memuatLama || !k.adaLama || k.entri.isEmpty || !server.tersambung) return;
+    memuatLama = true;
+    beri();
+    try {
+      final d = await server.minta('chat.older', {'chat': chat, 'before': k.entri.first.e, 'limit': 100}) as Isi;
+      k.tambahLama((d['entries']! as List).cast<Isi>().map(Entri.new).toList(), d['more'] == true);
+      _riwayat = true;
+    } catch (_) {
+      // Dicoba lagi saat digulir ke atas berikutnya.
+    }
+    memuatLama = false;
+    beri();
+  }
+
+  // --- pesan dari server ---
+
+  void terapkan(Isi m, KabarPesan kabar) {
+    final s = server.simpanan;
+    switch (m['t']) {
+      case 'entry':
+        final e = m['e']! as String;
+        final n = kabar.uraian;
+        for (var i = 0; i < (m['v']! as List).length; i++) {
+          if (n['$e:$i'] case (final md, final b)) susunan.simpanUraian('$e:$i', md, b);
+        }
+        if ((k.tulisan.isNotEmpty || k.pikiran.isNotEmpty || k.hidup.fase == 'thinking') && !k.entri.any((x) => x.e == e)) susunan.mendarat(Entri(m));
+        if (kabar.mentah[e] case final x?) s?.simpanEntri(chat!, e, x);
+        for (final b in (m['v']! as List).cast<Isi>()) {
+          if (b['k'] == 'user' && b['ref'] != null) _singgah.removeWhere((p) => p.ref == b['ref']);
+          if (b['k'] == 'turn') s?.rapikanEntri(chat!);
+        }
+      case 'reset':
+        s?.potong(chat!, m['tip'] as String?);
+      case 'question.closed':
+        if (menjawab?.q == m['q']) {
+          menjawab = null;
+          galatJawab = null;
+        } else if (k.tanya?.q == m['q'] && m['by'] != null) {
+          _ditutup(DitutupLain(m['label'] as String?, (m['by']! as Isi)['name'] as String?));
+        }
+      case 'question':
+        menjawab = null;
+        galatJawab = null;
+      case 'notice':
+        server.saatKabar?.call(m['text']! as String);
+    }
+    if (k.terapkan(m) != Berubah.tulisan) _riwayat = _lain = true;
+  }
+
+  void _ditutup(DitutupLain d) {
+    ditutup = d;
+    _tutupLain?.cancel();
+    _tutupLain = Timer(const Duration(seconds: 4), () {
+      ditutup = null;
+      beri();
+    });
+  }
+
+  void jadi(String id) {
+    final lama = k;
+    chat = id;
+    k = KeadaanChat(id)..setelan = lama.setelan;
+    _riwayat = true;
+    unawaited(tonton());
+    beri();
+  }
+
+  /// [p] hanya ada untuk pesan yang ditulis di HP ini.
+  void tahapPesan(Isi m, Pesanan? p) {
+    if (p == null) return;
+    switch (m['stage']) {
+      case 'read':
+        if (!p.lanjut) _singgah.add(p);
+      case 'returned' when !_ditarik.remove(p.ref):
+        _kembalikan(p.teks);
+        server.saatKabar?.call(server.teks.pesanKembali);
+    }
+  }
+
+  void _kembalikan(String teks) {
+    if (teks.isEmpty) return;
+    final kini = tulisan.text;
+    final jadi = kini.trim().isEmpty ? teks : '$teks\n$kini';
+    tulisan.value = TextEditingValue(text: jadi, selection: TextSelection.collapsed(offset: jadi.length));
+  }
+
+  void tolakKirim(Pesanan p, GalatServer e) {
+    galat = e;
+    ditolak = p;
+    // Dua sebab ini punya kartu sendiri dan pesannya bisa diteruskan apa adanya.
+    if (e.kode != Kode.folderDipakai) {
+      _kembalikan(p.teks);
+      ditolak = null;
+    }
+    beri();
+  }
+
+  void tutupGalat() {
+    galat = null;
+    if (ditolak case final p?) _kembalikan(p.teks);
+    ditolak = null;
+    beri();
+  }
+
+  // --- yang dilakukan pengguna ---
+
+  Future<void> kirim([String? teks]) async {
+    final isi = (teks ?? tulisan.text).trim();
+    if (isi.isEmpty) return;
+    if (teks == null) {
+      tulisan.clear();
+      _simpanDraf();
+    }
+    galat = null;
+    await server.kirim(Pesanan(ref: Server.refBaru(), chat: kunci, teks: isi, dibuat: DateTime.now().millisecondsSinceEpoch, cara: k.bekerja ? cara : 'steer'));
+  }
+
+  /// Tetap memakai folder yang juga dipakai chat lain.
+  Future<void> tetapKirim() async {
+    final p = ditolak;
+    galat = null;
+    ditolak = null;
+    if (p != null) await server.kirim(p..bersama = true);
+  }
+
+  Future<void> lanjutkan() => server.kirim(Pesanan(ref: Server.refBaru(), chat: chat, teks: '', dibuat: DateTime.now().millisecondsSinceEpoch, lanjut: true));
+
+  Future<void> jawab(Tanya t, Pilihan p, {String? catatan}) async {
+    if (menjawab != null) return;
+    menjawab = (q: t.q, pilihan: p.id);
+    galatJawab = null;
+    beri();
+    try {
+      await server.minta('answer', {'chat': chat, 'q': t.q, 'choice': p.id, 'note': ?catatan, 'seen': sidikKartu(t.kartu)});
+    } on GalatServer catch (e) {
+      menjawab = null;
+      if (e.kode == Kode.berubah && e.data?['question'] is Map) k.tanya = Tanya(e.data!['question']! as Isi);
+      if (e.kode == Kode.ditutup && k.tanya?.q == t.q) {
+        k.tanya = null;
+        _ditutup(const DitutupLain(null, null));
+      }
+      galatJawab = e.teks;
+    } on Terputus {
+      // Tidak tahu apakah sempat sampai: pertanyaannya dikirim ulang kalau masih terbuka.
+      menjawab = null;
+    }
+    beri();
+  }
+
+  void henti([String apa = 'turn', String? yang]) => _lakukan('stop', {'what': apa, 'which': ?yang});
+
+  Future<void> atur({String? model, String? berpikir, String? mode}) => _lakukan('set', {'model': ?model, 'thinking': ?berpikir, 'mode': ?mode});
+
+  /// Untuk pesan yang masih antre di server.
+  Future<bool> ubahAntrean(String ref, String apa) async {
+    final d = await _lakukan('queue.change', {'ref': ref, 'do': apa});
+    return d is Map && d['done'] == true;
+  }
+
+  /// Mengembalikan null kalau gagal; sebabnya sudah dikabarkan.
+  Future<Object?> _lakukan(String t, Isi isi) async {
+    try {
+      return await server.minta(t, {'chat': chat, ...isi}) ?? const <String, Object?>{};
+    } on GalatServer catch (e) {
+      server.saatKabar?.call(e.teks);
+    } on Terputus {
+      server.saatKabar?.call(server.teks.putusJudul);
+    }
+    return null;
+  }
+
+  /// Menarik pesan yang belum dibaca kembali ke kolom tulis, atau menghapusnya.
+  Future<void> tarik(BarangPesan b, {required bool ubah}) async {
+    final p = server.keluar.where((x) => x.ref == b.ref).firstOrNull;
+    if (p != null && !p.diterima && !p.dikirim) {
+      server.tarik(p);
+    } else {
+      // Server ikut mengabarkan pesannya kembali; yang ditarik dari sini sudah diurus di bawah.
+      _ditarik.add(b.ref!);
+      final beres = await ubahAntrean(b.ref!, 'remove');
+      if (!beres) _ditarik.remove(b.ref);
+      if (!beres) return server.saatKabar?.call(server.teks.sudahDibaca);
+      if (p != null) server.tarik(p);
+      k.antrean = [for (final a in k.antrean) if (a.ref != b.ref) a];
+    }
+    if (ubah) {
+      _kembalikan(b.teks);
+      fokus.requestFocus();
+    }
+    beri();
+  }
+
+  // --- draf ---
+
+  void _catatDraf() {
+    _draf?.cancel();
+    _draf = Timer(const Duration(seconds: 1), _simpanDraf);
+  }
+
+  void _simpanDraf() {
+    _draf?.cancel();
+    _draf = null;
+    server.simpanan?.simpanDraf(kunci, tulisan.text);
+  }
+
+  @override
+  void dispose() {
+    _tutupLain?.cancel();
+    _detik?.cancel();
+    alir.dispose();
+    if (_draf != null) _simpanDraf();
+    tulisan.dispose();
+    fokus.dispose();
+    super.dispose();
+  }
+}

@@ -1,0 +1,261 @@
+/** Kalimat yang hanya ada di layanan. Yang juga tampil di terminal tetap diambil dari `cli/src/text.ts`. */
+
+import type { BudgetCheck, RouterError } from "@griphub-code/core";
+import { type Code, HpError } from "@griphub-code/link/hp";
+import { credits } from "../../cli/src/format.ts";
+import { type Lang, TEXT } from "../../cli/src/text.ts";
+
+const id = {
+	/** Galat router tanpa menyebut perintah terminal: di HP tidak ada `/model`. */
+	error: {
+		credits: "Saldo kredit habis. Isi saldo, lalu kirim lagi.",
+		keyLimit: "Kunci ini sudah mencapai batas kreditnya sendiri. Batasnya diatur di portal GripHub.",
+		key: "Akun GripHub perlu masuk lagi. Jalankan `griphub login` di server, lalu kirim pesanmu lagi.",
+		noKey: "Server ini belum masuk ke GripHub. Jalankan `griphub login` di server, lalu kirim pesanmu lagi.",
+		forbidden: (m: string) => (m ? `Kunci ini tidak boleh memakai ${m}. Pilih model lain.` : "Kunci ini tidak boleh dipakai untuk permintaan ini."),
+		network: "Server tidak bisa menghubungi GripHub. Periksa internet di server.",
+		timeout: "GripHub terlalu lama menjawab. Coba lagi.",
+		rate: "Router sedang terlalu ramai. Tunggu sebentar, lalu coba lagi.",
+		capacity: (m: string) => `${m} sedang penuh. Coba lagi, atau pilih model lain.`,
+		context: (m: string) => `Isi chat ini terlalu panjang untuk ${m}. Ringkas chatnya, atau pilih model yang lebih besar.`,
+		policy: (m: string) => `${m} menolak isi pesan ini. Ubah pesannya, atau pilih model lain.`,
+		notFound: (m: string) => `${m} tidak ditemukan di GripHub. Pilih model lain.`,
+		server: (m: string) => `${m} sedang gangguan. Coba lagi sebentar lagi.`,
+		request: "GripHub menolak permintaan ini.",
+	},
+	stopped: "Dihentikan",
+	prompt: { set: (text: string) => `Prompt untuk chat ini: ${text}`, removed: "Prompt untuk chat ini dihapus." },
+	limit: {
+		over: (scope: string, used: string, limit: string, next: string) => `Permintaan berikutnya (~${next} kredit) akan melewati batas ${scope}: terpakai ~${used} dari ${limit} kredit.`,
+		start: (limit: string) => `Batas chat ini ${limit} kredit. Agent bertanya di 90% dan berhenti di batasnya.`,
+		startAll: (limit: string, balance: string) => `Batas chat ini ${limit} kredit dan saldomu ${balance}, jadi satu chat bisa memakai seluruh saldomu.`,
+		reached: (scope: string, used: string, limit: string) => `Batas ${scope} tercapai: terpakai ~${used} dari ${limit} kredit.`,
+		short: { limit_session: "Batas kredit chat ini tercapai.", limit_daily: "Batas kredit harian tercapai.", limit_agent: "Batas kredit subagent tercapai." } as Record<string, string>,
+	},
+	card: {
+		stop: "Hentikan",
+		at: (folder: string) => `di ${folder}`,
+		undo: "Undo",
+		noUndo: "tidak bisa mengembalikan yang ini",
+		more: (n: number) => `${n} baris lagi tidak ditampilkan`,
+		direction: "Apa yang sebaiknya dilakukan?",
+	},
+	model: { auto: "Otomatis (Pintar)" },
+	untitled: "Chat baru",
+	moved: (from: string, to: string) => `Chat dipindah dari ${from} ke ${to}.`,
+	shell: "Perintahmu",
+	notice: {
+		switched: (from: string, to: string, why: string) => `${from} ${why}. Pindah ke ${to}.`,
+		no_checkpoint: "Titik simpan tidak bisa dibuat, jadi perubahan di giliran ini mungkin tidak bisa diurungkan.",
+		compaction_stopped: "Chat ini tidak bisa diringkas lagi. Mulai chat baru kalau isinya sudah penuh.",
+		auto_turns: "Kerja latar selesai, dan menunggu pesanmu untuk dilanjutkan.",
+		sandbox_tests: "Tesnya tampaknya terhalang sandbox di server.",
+		overcounted: (m: string) => `${m} ditagih jauh di atas yang dikirim.`,
+		update_failed: "Versi baru griphub tidak lolos pemeriksaan, jadi versi sekarang tetap dipakai.",
+		vision_no: (m: string) => `${m} tidak bisa melihat gambar, jadi pesannya belum dikirim.`,
+	},
+	/** Pesan yang dikirim tombol Lanjutkan setelah giliran terputus. */
+	resume: "Lanjutkan dari yang terputus.",
+	say: {
+		closed: "Pertanyaan ini sudah ditutup.",
+		changed: "Isinya sudah berubah. Baca lagi sebelum menjawab.",
+		choice: "Pilihan itu tidak ada.",
+		running: "Agent masih bekerja di chat ini. Hentikan dulu, lalu coba lagi.",
+		in_terminal: "Chat ini sedang dibuka di terminal. Tutup di sana untuk melanjutkan dari HP.",
+		no_chat: "Chat ini sudah tidak ada.",
+		no_folder: "Folder proyeknya tidak ditemukan di server.",
+		not_git: "Folder ini bukan repositori git.",
+		plan_old: "Berkasnya berubah sejak daftar ini dibuat. Periksa daftar yang baru.",
+		no_entry: "Pesan itu tidak ada lagi di chat ini.",
+		no_output: "Keluarannya sudah tidak tersimpan.",
+		nothing_to_redo: "Tidak ada undo yang bisa dibatalkan.",
+		bypass: "Mode Bypass tidak bisa dinyalakan dari HP.",
+		shell: "Perintah dengan ! hanya bisa dijalankan di terminal.",
+		key: "Pesan ini memuat API key, jadi tidak dikirim.",
+		model: (m: string) => `Model ${m} tidak ada.`,
+		git_busy: (what: string) => `Repositori ini sedang di tengah ${what}. Selesaikan dulu di server.`,
+		git_conflict: "Masih ada konflik di repositori ini. Selesaikan dulu di server.",
+		moved: "Daftar berkasnya berubah. Pilih lagi.",
+		identity: "Git di server belum tahu nama dan emailmu. Atur dengan git config, lalu coba lagi.",
+		commit: (out: string) => `Git menolak commit ini: ${out}`,
+		commit_slow: "Commit terlalu lama, jadi dihentikan.",
+		image: "Gambarnya belum sampai di server. Kirim lagi.",
+		folder_busy: "Chat lain sedang mengubah folder ini.",
+		crashed: "Chat ini berhenti tiba-tiba di server. Berkas yang sudah diubah tetap ada.",
+		crashing: "Chat ini berhenti tiga kali berturut-turut, jadi tidak dibuka lagi sendiri. Coba lagi sebentar lagi.",
+		bad_message: "Pesan dari app tidak dikenali. Mungkin app perlu diperbarui.",
+		version: "App ini perlu diperbarui supaya bisa tersambung ke server.",
+		too_large: "Terlalu besar untuk dikirim.",
+		rate: "Terlalu banyak permintaan sekaligus. Tunggu sebentar.",
+		revoked: "Perangkat ini sudah dicabut dari server.",
+		no_device: "Perangkat itu sudah tidak ada.",
+		device_added: (n: string) => `${n} baru saja disambungkan ke server ini. Kalau itu bukan kamu, cabut di daftar perangkat.`,
+		update_failed: (v: string) => `Versi ${v} gagal diperiksa di server, jadi server tetap memakai versi lama. Tidak ada chat yang terganggu.`,
+		pair_old: "Kode ini sudah tidak berlaku. Jalankan griphub hp lagi di server.",
+		pair_used: "Kode ini sudah dipakai HP lain. Kalau itu bukan kamu, tekan T di server, lalu buat kode baru.",
+		pair_early: "Belum ada empat kata yang bisa dicocokkan.",
+		pair_full: "Sudah ada 10 HP yang tersambung. Cabut satu dulu dengan: griphub perangkat cabut <nama>",
+		pair_busy: "Masih ada tiga kode yang menunggu dipakai. Tutup salah satunya dulu.",
+		pair_refused: "Ditolak di server. HP ini belum tersambung.",
+		pair_differs: "Empat katanya beda, jadi HP ini tidak disambungkan. Buat kode baru di server.",
+		pair_cancelled: "Penyambungan dibatalkan di server.",
+		pair_proof: "Bukti dari app tidak cocok, jadi HP ini tidak disambungkan. Buat kode baru di server.",
+		pair_failed: "Server gagal menyimpan HP ini. Lihat griphub server log, lalu coba lagi.",
+		disk: "Disk di server penuh, jadi pesannya belum disimpan.",
+		unsupported: "Belum tersedia di server ini.",
+		internal: (n: string) => `Ada yang salah di server. Nomor ${n} ada di lognya.`,
+	},
+};
+
+const en: typeof id = {
+	error: {
+		credits: "Out of credits. Top up, then send again.",
+		keyLimit: "This key has reached its own credit limit. The limit is set in the GripHub portal.",
+		key: "The GripHub account must sign in again. Run `griphub login` on the server, then send your message again.",
+		noKey: "This server is not signed in to GripHub. Run `griphub login` on the server, then send your message again.",
+		forbidden: (m) => (m ? `This key may not use ${m}. Choose another model.` : "This key may not be used for this request."),
+		network: "The server cannot reach GripHub. Check the internet on the server.",
+		timeout: "GripHub took too long to answer. Try again.",
+		rate: "The router is too busy. Wait a moment, then try again.",
+		capacity: (m) => `${m} is full right now. Try again, or choose another model.`,
+		context: (m) => `This chat is too long for ${m}. Summarize the chat, or choose a larger model.`,
+		policy: (m) => `${m} refused this content. Change the message, or choose another model.`,
+		notFound: (m) => `${m} was not found on GripHub. Choose another model.`,
+		server: (m) => `${m} is having trouble. Try again in a moment.`,
+		request: "GripHub refused this request.",
+	},
+	stopped: "Stopped",
+	prompt: { set: (text) => `Prompt for this chat: ${text}`, removed: "The prompt for this chat was removed." },
+	limit: {
+		over: (scope, used, limit, next) => `The next request (~${next} credits) would pass the ${scope} limit: ~${used} of ${limit} credits used.`,
+		start: (limit) => `This chat's limit is ${limit} credits. The agent asks at 90% and stops at the limit.`,
+		startAll: (limit, balance) => `This chat's limit is ${limit} credits and your balance is ${balance}, so one chat can use your whole balance.`,
+		reached: (scope, used, limit) => `The ${scope} limit is reached: ~${used} of ${limit} credits used.`,
+		short: { limit_session: "This chat's credit limit is reached.", limit_daily: "The daily credit limit is reached.", limit_agent: "The subagent credit limit is reached." },
+	},
+	card: {
+		stop: "Stop",
+		at: (folder) => `in ${folder}`,
+		undo: "Undo",
+		noUndo: "cannot bring this back",
+		more: (n) => `${n} more lines are not shown`,
+		direction: "What should it do instead?",
+	},
+	model: { auto: "Automatic (Smart)" },
+	untitled: "New chat",
+	moved: (from, to) => `Chat moved from ${from} to ${to}.`,
+	shell: "Your command",
+	notice: {
+		switched: (from, to, why) => `${from} ${why}. Switched to ${to}.`,
+		no_checkpoint: "A checkpoint could not be made, so changes in this turn may not be undoable.",
+		compaction_stopped: "This chat cannot be summarized further. Start a new chat when it is full.",
+		auto_turns: "Background work finished, and waits for your message to continue.",
+		sandbox_tests: "The tests seem to be blocked by the sandbox on the server.",
+		overcounted: (m) => `${m} was billed far above what was sent.`,
+		update_failed: "The new griphub version did not pass its check, so the current one stays in use.",
+		vision_no: (m) => `${m} cannot see images, so the message was not sent.`,
+	},
+	resume: "Continue from where it was cut off.",
+	say: {
+		closed: "This question is already closed.",
+		changed: "The content has changed. Read it again before you answer.",
+		choice: "That choice does not exist.",
+		running: "The agent is still working in this chat. Stop it first, then try again.",
+		in_terminal: "This chat is open in a terminal. Close it there to continue from the phone.",
+		no_chat: "This chat no longer exists.",
+		no_folder: "The project folder was not found on the server.",
+		not_git: "This folder is not a git repository.",
+		plan_old: "The files changed since this list was made. Check the new list.",
+		no_entry: "That message is no longer in this chat.",
+		no_output: "The output is no longer stored.",
+		nothing_to_redo: "There is no undo to take back.",
+		bypass: "Bypass mode cannot be turned on from the phone.",
+		shell: "Commands with ! can only be run in the terminal.",
+		key: "This message contains the API key, so it was not sent.",
+		model: (m) => `Model ${m} does not exist.`,
+		git_busy: (what) => `This repository is in the middle of a ${what}. Finish it on the server first.`,
+		git_conflict: "This repository still has conflicts. Resolve them on the server first.",
+		moved: "The list of files changed. Choose again.",
+		identity: "Git on the server does not know your name and email yet. Set them with git config, then try again.",
+		commit: (out) => `Git refused this commit: ${out}`,
+		commit_slow: "The commit took too long, so it was stopped.",
+		image: "The image has not reached the server. Send it again.",
+		folder_busy: "Another chat is changing this folder.",
+		crashed: "This chat stopped unexpectedly on the server. Files that were changed are still there.",
+		crashing: "This chat stopped three times in a row, so it is not reopened by itself. Try again in a moment.",
+		bad_message: "The message from the app was not recognized. The app may need an update.",
+		version: "This app needs an update before it can connect to the server.",
+		too_large: "Too large to send.",
+		rate: "Too many requests at once. Wait a moment.",
+		revoked: "This device was removed from the server.",
+		no_device: "That device is no longer there.",
+		device_added: (n) => `${n} was just connected to this server. If that was not you, remove it in the device list.`,
+		update_failed: (v) => `Version ${v} failed its check on the server, so the server stays on the old version. No chat was affected.`,
+		pair_old: "This code is no longer valid. Run griphub hp again on the server.",
+		pair_used: "Another phone already used this code. If that was not you, press N on the server and make a new code.",
+		pair_early: "There are no four words to compare yet.",
+		pair_full: "Ten phones are already connected. Remove one first with: griphub perangkat cabut <name>",
+		pair_busy: "Three codes are still waiting to be used. Close one of them first.",
+		pair_refused: "Refused on the server. This phone is not connected.",
+		pair_differs: "The four words differ, so this phone was not connected. Make a new code on the server.",
+		pair_cancelled: "Connecting was cancelled on the server.",
+		pair_proof: "The proof from the app does not match, so this phone was not connected. Make a new code on the server.",
+		pair_failed: "The server could not save this phone. See griphub server log, then try again.",
+		disk: "The disk on the server is full, so the message was not saved.",
+		unsupported: "Not available on this server yet.",
+		internal: (n) => `Something went wrong on the server. Number ${n} is in its log.`,
+	},
+};
+
+export const TEKS: Record<Lang, typeof id> = { id, en };
+export type Teks = typeof id;
+type Kalimat = { [K in keyof Teks["say"]]: Teks["say"][K] extends string ? K : never }[keyof Teks["say"]];
+
+/** Galat untuk HP dalam dua bahasa; perangkat yang bertanya menentukan yang mana. */
+export class Galat extends HpError {
+	readonly say: (lang: Lang) => string;
+	constructor(code: Code, say: Kalimat | ((lang: Lang) => string), extra: Record<string, unknown> = {}) {
+		const f = typeof say === "string" ? (l: Lang) => TEKS[l].say[say] : say;
+		super(code, f("id"), extra);
+		this.say = f;
+	}
+}
+
+export function hpLimitText(c: Exclude<BudgetCheck, { state: "ok" }>, lang: Lang): string {
+	const t = TEKS[lang].limit;
+	const scope = TEXT[lang].limit.scope[c.scope];
+	const n = (v: number) => credits(v, lang);
+	return c.state === "over" ? t.over(scope, n(c.used), n(c.limit), n(c.next)) : t.reached(scope, n(c.used), n(c.limit));
+}
+
+/** Seperti `errorText` di terminal, tetapi tanpa menyebut perintah yang hanya ada di sana. */
+export function hpErrorText(e: RouterError, model: string, lang: Lang): string {
+	const t = TEKS[lang].error;
+	if (e.code?.startsWith("limit_")) return TEKS[lang].limit.short[e.code] ?? e.message;
+	switch (e.kind) {
+		case "credits_exhausted":
+			return e.code === "key_limit" ? t.keyLimit : t.credits;
+		case "invalid_key":
+			return t.key;
+		case "forbidden":
+			return t.forbidden(e.recovery === "switch_model" ? model : "");
+		case "network":
+			return e.code === "timeout" ? t.timeout : t.network;
+		case "rate_limit":
+			return t.rate;
+		case "model_capacity":
+			return t.capacity(model);
+		case "context_too_long":
+			return t.context(model);
+		case "content_policy":
+			return t.policy(model);
+		case "not_found":
+			return t.notFound(model);
+		case "server":
+			return t.server(model);
+		case "aborted":
+			return TEKS[lang].stopped;
+		default:
+			return e.message ? `${t.request} (${e.message})` : t.request;
+	}
+}
